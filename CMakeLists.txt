@@ -8,7 +8,7 @@ set(VERSION_MINOR 80)
 ## Release Type Selection
 option(DH_DEBUG "Build a debug version" OFF)
 option(DH_DEBUG_CDC_FLASH "Enable CDC command to trigger bootloader mode" OFF)
-option(DH_CDC_KEYBOARD "Accept keyboard reports from the computer over USB serial (CDC)" OFF)
+option(DH_CDC_KEYBOARD "Accept keyboard and trackpad input from the computer over USB serial (CDC)" OFF)
 
 ## Hardware Configuration
 set(DP_PIN_DEFAULT 14 CACHE STRING "Default USB D+ Pin Number")
@@ -136,7 +136,7 @@ if (DH_DEBUG_CDC_FLASH)
   add_definitions(-DDH_DEBUG_CDC_FLASH)
 endif()
 
-## Keyboard reports from the computer's own keyboard, sent by misc/macos-keyboard-bridge
+## Keyboard and trackpad input from the computer's own devices, sent by misc/macos-bridge
 if (DH_CDC_KEYBOARD)
   add_definitions(-DDH_CDC_KEYBOARD)
 endif()

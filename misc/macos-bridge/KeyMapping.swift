@@ -1,4 +1,4 @@
-// Key mapping for the DeskHop keyboard bridge: macOS keys to the USB HID keyboard reports the other computer gets.
+// Key mapping for the DeskHop macOS Bridge: macOS keys to the USB HID keyboard reports the other computer gets.
 // No system calls here, so it can be tested on its own.
 
 // macOS virtual keycodes (kVK_*, US/ANSI positions) to USB HID keyboard usages (page 0x07)
@@ -52,18 +52,31 @@ struct Report: Equatable {
     var keys: [UInt8]
 }
 
-/// Reports to send to get from `last` to `target`. When modifiers change together with keys, the change is split:
-/// first release keys, then change modifiers, then press keys. Windows may apply a key press in a report before the
-/// modifier change in the same report, turning e.g. Ctrl -> Alt+Tab into Ctrl+Tab.
-func reportSteps(from last: Report?, to target: Report) -> [Report] {
-    guard let last, last != target else { return last == nil ? [target] : [] }
-    guard last.modifier != target.modifier else { return [target] }
+/// Pause before pressing a key right after the modifiers changed, so the new modifiers have settled on the other
+/// computer. Without it Windows sometimes misses the first Alt+Tab of a Cmd+Tab.
+let modifierSettleDelay = 0.015
 
-    var steps: [Report] = []
+/// Reports to send to get from `last` to `target`, and whether to pause for `modifierSettleDelay` before each one.
+/// When modifiers change together with keys, the change is split like a person would type it: release keys, release
+/// modifiers, press modifiers, then press keys. In a single report Windows may apply a key press before the modifier
+/// change, turning e.g. Ctrl -> Alt+Tab into Ctrl+Tab.
+func reportSteps(from last: Report?, to target: Report) -> [(report: Report, settle: Bool)] {
+    guard let last, last != target else { return last == nil ? [(target, false)] : [] }
+    guard last.modifier != target.modifier else { return [(target, false)] }
+
+    var steps: [(report: Report, settle: Bool)] = []
+    var current = last
+    func add(_ report: Report, settle: Bool = false) {
+        guard report != current else { return }
+        steps.append((report, settle))
+        current = report
+    }
+
     let kept = last.keys.filter { target.keys.contains($0) }
-    if kept != last.keys { steps.append(Report(modifier: last.modifier, keys: kept)) }
-    if kept != target.keys { steps.append(Report(modifier: target.modifier, keys: kept)) }
-    steps.append(target)
+    add(Report(modifier: last.modifier, keys: kept))
+    add(Report(modifier: last.modifier & target.modifier, keys: kept))
+    add(Report(modifier: target.modifier, keys: kept))
+    add(target, settle: true)
     return steps
 }
 

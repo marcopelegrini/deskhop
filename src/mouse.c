@@ -381,6 +381,23 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
         do_screen_switch(state, switch_direction);
 }
 
+/* Movement that is already in screen coordinates (no acceleration or speed applied), e.g. from the trackpad of the
+   computer this board is plugged into, see cdc_keyboard.c. Moves and switches like a mouse plugged into the board. */
+void process_scaled_mouse_values(device_t *state, mouse_values_t *values) {
+    output_t *current = &state->config.output[state->active_output];
+    enum screen_pos_e switch_direction = is_screen_switch_needed(current, state->pointer_x, values->move_x);
+
+    state->pointer_x     = move_and_keep_on_screen(state->pointer_x, values->move_x);
+    state->pointer_y     = move_and_keep_on_screen(state->pointer_y, values->move_y);
+    state->mouse_buttons = values->buttons;
+
+    mouse_report_t report = create_mouse_report(state, values);
+    output_mouse_report(&report, state);
+
+    if (switch_direction != NONE)
+        do_screen_switch(state, switch_direction);
+}
+
 /* ==================================================== *
  * Mouse Queue Section
  * ==================================================== */

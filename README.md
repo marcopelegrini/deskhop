@@ -132,12 +132,12 @@ Supposedly built in to prevent computer from entering standby, but truth be told
 
 Potential usage example - I have a buggy USB dock that won't resume video from standby, so not allowing it to sleep can be a handy workaround.
 
-### Typing with a Mac's own keyboard
+### Using a Mac's own keyboard and trackpad
 
-A MacBook's built-in keyboard can type on the other computer when the board plugged into the Mac is built with
-`-DDH_CDC_KEYBOARD=ON` and a small helper runs on the Mac.
+A MacBook's built-in keyboard and trackpad can work on the other computer when the board plugged into the Mac is built
+with `-DDH_CDC_KEYBOARD=ON` and a small helper runs on the Mac.
 This is opt-in because it lets the Mac send input through DeskHop.
-See [misc/macos-keyboard-bridge](misc/macos-keyboard-bridge/README.md).
+See [misc/macos-bridge](misc/macos-bridge/README.md).
 
 ## Hardware
 

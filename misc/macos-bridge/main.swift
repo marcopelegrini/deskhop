@@ -1,9 +1,10 @@
-// DeskHop keyboard bridge for macOS.
+// DeskHop macOS Bridge.
 //
-// Lets the Mac's own keyboard (e.g. a MacBook's built-in keyboard) type on the other computer.
-// While the board this Mac is plugged into reports that the other output is active, keys are
-// taken away from macOS and sent to the board over its USB serial (CDC) interface. The board
-// must run firmware built with -DDH_CDC_KEYBOARD=ON. See README.md in this folder.
+// Lets the Mac's own keyboard and trackpad (e.g. a MacBook's) work on the other computer.
+// While the board this Mac is plugged into reports that the other output is active, keys and
+// trackpad input are taken away from macOS and sent to the board over its USB serial (CDC)
+// interface. The board must run firmware built with -DDH_CDC_KEYBOARD=ON. See README.md in
+// this folder.
 //
 // It runs as a menu bar app; build the app bundle with build-app.sh.
 
@@ -44,7 +45,7 @@ do {
             verbose = true
         case "--help", "-h":
             print("""
-                Usage: deskhop-keyboard-bridge [--port /dev/cu.usbmodemXXXX] [--verbose]
+                Usage: deskhop-macos-bridge [--port /dev/cu.usbmodemXXXX] [--verbose]
 
                 Sends this Mac's keyboard to the other computer while DeskHop's other output is active.
                 Without --port, the serial port of the connected "DeskHop Switch" is found automatically.
@@ -228,14 +229,13 @@ func recordLatency(writeStart: UInt64, writeEnd: UInt64) {
     latencySamples.removeAll()
 }
 
-func sendReport(_ modifier: UInt8, _ keys: [UInt8]) -> Bool {
+/// Frame: 0x02, type ('K' keyboard, 'M' trackpad, 'S' switch), 8-byte payload, XOR of type and payload.
+func sendFrame(_ type: Character, _ payload: [UInt8]) -> Bool {
     guard serialFd >= 0 else { return false }
 
-    var report: [UInt8] = [modifier, 0] + keys.prefix(6)
-    report += [UInt8](repeating: 0, count: 8 - report.count)
-
-    let checksum = report.reduce(UInt8(ascii: "K"), ^)
-    let frame: [UInt8] = [0x02, UInt8(ascii: "K")] + report + [checksum]
+    let typeByte = type.asciiValue!
+    let checksum = payload.reduce(typeByte, ^)
+    let frame: [UInt8] = [0x02, typeByte] + payload + [checksum]
 
     let writeStart = nowNs()
     let written = frame.withUnsafeBytes { write(serialFd, $0.baseAddress, $0.count) }
@@ -245,8 +245,14 @@ func sendReport(_ modifier: UInt8, _ keys: [UInt8]) -> Bool {
         closeSerial("write failed: \(written < 0 ? String(cString: strerror(errno)) : "short write")")
         return false
     }
-    recordLatency(writeStart: writeStart, writeEnd: writeEnd)
+    if type == "K" { recordLatency(writeStart: writeStart, writeEnd: writeEnd) }
     return true
+}
+
+func sendReport(_ modifier: UInt8, _ keys: [UInt8]) -> Bool {
+    var report: [UInt8] = [modifier, 0] + keys.prefix(6)
+    report += [UInt8](repeating: 0, count: 8 - report.count)
+    return sendFrame("K", report)
 }
 
 // MARK: - Keyboard capture
@@ -265,8 +271,9 @@ var eventTap: CFMachPort?
 func sendState() {
     let target = Report(modifier: keyboard.reportModifiers, keys: keyboard.reportKeys)
     for step in reportSteps(from: lastSent, to: target) {
-        guard sendReport(step.modifier, step.keys) else { return }
-        lastSent = step
+        if step.settle { usleep(useconds_t(modifierSettleDelay * 1_000_000)) }
+        guard sendReport(step.report.modifier, step.report.keys) else { return }
+        lastSent = step.report
     }
 }
 
@@ -283,6 +290,7 @@ func updateForwarding() {
     guard shouldForward != forwarding else { return }
     forwarding = shouldForward
     log(forwarding ? "Typing on the other computer" : "Typing on this Mac")
+    trackpad.reset()
     updateStatusItem()
 
     if !forwarding {
@@ -358,6 +366,106 @@ func capsLockChanged(_ event: CGEvent) -> Unmanaged<CGEvent>? {
     return nil
 }
 
+// MARK: - Trackpad capture
+
+var trackpad = TrackpadState()
+var buttonOwners: [Int64: Owner] = [:]  // Like owners, for mouse buttons
+var edgePush = EdgePush()
+var displayCache: (bounds: [CGRect], time: Double) = ([], -Double.infinity)
+
+let mouseEventTypes: Set<UInt32> = [1, 2, 3, 4, 5, 6, 7, 22, 25, 26, 27]  // Buttons, movement, drags, scroll
+// Trackpad gestures (rotate, begin/end gesture, gesture, magnify, swipe, smart magnify, quick look, pressure)
+let gestureEventTypes: Set<UInt32> = [18, 19, 20, 29, 30, 31, 32, 33, 34]
+
+func displays() -> [CGRect] {
+    let now = Double(nowNs()) / 1e9
+    if now - displayCache.time > 2 {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(16, &ids, &count)
+        displayCache = (ids.prefix(Int(count)).map { CGDisplayBounds($0) }, now)
+    }
+    return displayCache.bounds
+}
+
+/// Size of the screen the Mac cursor is on, used to scale trackpad movement.
+func screenSize(at point: CGPoint) -> CGSize {
+    (displays().first { $0.contains(point) } ?? CGDisplayBounds(CGMainDisplayID())).size
+}
+
+func sendTrackpad(x: Int16 = 0, y: Int16 = 0, wheel: Int8 = 0, pan: Int8 = 0) {
+    _ = sendFrame("M", mousePayload(buttons: trackpad.buttons, x: x, y: y, wheel: wheel, pan: pan))
+}
+
+/// While the Mac's own output is active: switch when the trackpad pushes past the right edge of the rightmost display.
+func checkEdgePush(_ event: CGEvent) {
+    let location = event.location
+    let all = displays()
+    guard let display = all.first(where: { $0.contains(location) }) else { return }
+
+    let rightmost = all.map(\.maxX).max() ?? display.maxX
+    let atEdge = display.maxX == rightmost && location.x >= display.maxX - 1
+    let dx = event.getDoubleValueField(.mouseEventDeltaX)
+
+    if edgePush.update(atEdge: atEdge, towardsOther: dx, now: Double(nowNs()) / 1e9) {
+        debug("Trackpad pushed past the right edge, switching")
+        _ = sendFrame("S", switchPayload(y: location.y, top: display.minY, height: display.height))
+    }
+}
+
+func handleMouse(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
+    let raw = type.rawValue
+
+    if gestureEventTypes.contains(raw) {
+        return forwarding ? nil : Unmanaged.passUnretained(event)
+    }
+
+    switch type {
+    case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+        let button = event.getIntegerValueField(.mouseEventButtonNumber)
+        let owner: Owner = forwarding ? .board : .mac
+        buttonOwners[button] = owner
+        guard owner == .board else { return Unmanaged.passUnretained(event) }
+        trackpad.buttons |= mouseButtonBit(button)
+        sendTrackpad()
+        return nil
+
+    case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+        let button = event.getIntegerValueField(.mouseEventButtonNumber)
+        let owner = buttonOwners.removeValue(forKey: button) ?? (forwarding ? .board : .mac)
+        guard owner == .board else { return Unmanaged.passUnretained(event) }
+        trackpad.buttons &= ~mouseButtonBit(button)
+        if forwarding { sendTrackpad() }
+        return nil
+
+    case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+        guard forwarding else {
+            if type == .mouseMoved { checkEdgePush(event) }
+            return Unmanaged.passUnretained(event)
+        }
+        let size = screenSize(at: event.location)
+        let move = trackpad.move(dx: event.getDoubleValueField(.mouseEventDeltaX),
+                                 dy: event.getDoubleValueField(.mouseEventDeltaY),
+                                 screenWidth: size.width, screenHeight: size.height)
+        if move.x != 0 || move.y != 0 { sendTrackpad(x: move.x, y: move.y) }
+        return nil
+
+    case .scrollWheel:
+        guard forwarding else { return Unmanaged.passUnretained(event) }
+        let continuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+        let vertical = continuous ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
+            : Double(event.getIntegerValueField(.scrollWheelEventDeltaAxis1)) * pointsPerWheelStep
+        let horizontal = continuous ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2)
+            : Double(event.getIntegerValueField(.scrollWheelEventDeltaAxis2)) * pointsPerWheelStep
+        let steps = trackpad.scroll(vertical: vertical, horizontal: horizontal)
+        if steps.wheel != 0 || steps.pan != 0 { sendTrackpad(wheel: steps.wheel, pan: steps.pan) }
+        return nil
+
+    default:
+        return Unmanaged.passUnretained(event)
+    }
+}
+
 func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
@@ -368,6 +476,10 @@ func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
 
     eventTimestamp = event.timestamp
     defer { eventTimestamp = 0 }
+
+    if mouseEventTypes.contains(type.rawValue) || gestureEventTypes.contains(type.rawValue) {
+        return handleMouse(type, event)
+    }
 
     let keycode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
     let owner: Owner
@@ -402,7 +514,7 @@ let boardMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 let typingMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 let accessibilityMenuItem = NSMenuItem(title: "Allow in Accessibility…", action: nil, keyEquivalent: "")
 let logMenuItem = NSMenuItem(title: "Open Log", action: nil, keyEquivalent: "")
-let quitMenuItem = NSMenuItem(title: "Quit DeskHop Keyboard Bridge", action: nil, keyEquivalent: "q")
+let quitMenuItem = NSMenuItem(title: "Quit DeskHop macOS Bridge", action: nil, keyEquivalent: "q")
 
 /// Where launchd (or the shell) sends our output, if it's a regular file.
 let logFileURL: URL? = {
@@ -435,16 +547,16 @@ func updateStatusItem() {
 
     if !trusted {
         symbol = "exclamationmark.triangle"
-        description = "DeskHop keyboard: needs Accessibility permission"
+        description = "DeskHop: needs Accessibility permission"
     } else if serialFd < 0 {
         symbol = "keyboard.badge.ellipsis"
-        description = "DeskHop keyboard: board not connected"
+        description = "DeskHop: board not connected"
     } else if forwarding {
         symbol = "keyboard.fill"
-        description = "DeskHop keyboard: typing on the other computer"
+        description = "DeskHop: typing on the other computer"
     } else {
         symbol = "keyboard"
-        description = "DeskHop keyboard: typing on this Mac"
+        description = "DeskHop: typing on this Mac"
     }
 
     if let button = statusItem.button {
@@ -484,8 +596,9 @@ statusItem.menu = menu
 
 // MARK: - Keyboard capture setup
 
-let eventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
-    | (1 << CGEventType.flagsChanged.rawValue)
+let eventMask = [CGEventType.keyDown.rawValue, CGEventType.keyUp.rawValue, CGEventType.flagsChanged.rawValue]
+    .reduce(UInt64(0)) { $0 | (1 << UInt64($1)) }
+    | mouseEventTypes.union(gestureEventTypes).reduce(UInt64(0)) { $0 | (1 << UInt64($1)) }
 
 func startCapture() -> Bool {
     guard let tap = CGEvent.tapCreate(
@@ -506,7 +619,7 @@ func startCapture() -> Bool {
 let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
 
 if !(trusted && startCapture()) {
-    log("Waiting for permission: allow DeskHop Keyboard Bridge in System Settings > Privacy & Security > Accessibility")
+    log("Waiting for permission: allow DeskHop macOS Bridge in System Settings > Privacy & Security > Accessibility")
     Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { timer in
         if AXIsProcessTrusted() && startCapture() {
             log("Accessibility allowed")

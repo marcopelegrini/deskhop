@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.github.deskhop.keyboard-bridge</string>
+    <string>com.github.deskhop.macos-bridge</string>
     <key>CFBundleName</key>
-    <string>DeskHop Keyboard Bridge</string>
+    <string>DeskHop macOS Bridge</string>
     <key>CFBundleExecutable</key>
-    <string>deskhop-keyboard-bridge</string>
+    <string>deskhop-macos-bridge</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

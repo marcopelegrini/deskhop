@@ -1,6 +1,6 @@
-# macOS keyboard bridge
+# DeskHop macOS Bridge
 
-Lets the Mac's own keyboard, for example a MacBook's built-in keyboard, type on the other computer through DeskHop.
+Lets the Mac's own keyboard and trackpad, for example a MacBook's, work on the other computer through DeskHop.
 Nothing is installed on the other computer and no network is used.
 
 ## Requirements
@@ -9,7 +9,7 @@ Nothing is installed on the other computer and no network is used.
   The other board needs no change.
 - The program, or the terminal app that starts it, is allowed in
   **System Settings > Privacy & Security > Accessibility**.
-  Without it, the program exits with an error message.
+  Until then, the program waits and shows a warning icon in the menu bar.
 
 ## Build
 
@@ -29,12 +29,12 @@ Build it from this folder with the Xcode command line tools:
 ./build-app.sh
 ```
 
-This creates `build/DeskHop Keyboard Bridge.app`; pass another folder as the first argument to build there.
+This creates `build/DeskHop macOS Bridge.app`; pass another folder as the first argument to build there.
 
 macOS ties the Accessibility permission to the app's signature.
 An ad hoc signature changes with every build, so a rebuilt app needs the permission again.
 To keep it, sign with a code signing identity: set `SIGN_IDENTITY`, or create a self-signed code signing certificate
-named `DeskHop Keyboard Bridge Signing` (Keychain Access > Certificate Assistant > Create a Certificate), which the
+named `DeskHop macOS Bridge Signing` (Keychain Access > Certificate Assistant > Create a Certificate), which the
 script uses when it's in the keychain.
 
 ## Run
@@ -42,7 +42,7 @@ script uses when it's in the keychain.
 Open the app, or run its executable to see the log in the terminal:
 
 ```shell
-"build/DeskHop Keyboard Bridge.app/Contents/MacOS/deskhop-keyboard-bridge" --verbose
+"build/DeskHop macOS Bridge.app/Contents/MacOS/deskhop-macos-bridge" --verbose
 ```
 
 On first start the app asks for Accessibility, which adds it to the list in
@@ -103,17 +103,32 @@ With `KeepAlive` set to restart only after a failed exit, launchd restarts it if
 - Other DeskHop shortcuts work from the Mac's keyboard while the other output is active, typed with the mapped keys:
   for example, Command + Caps Lock arrives as Left Ctrl + Caps Lock.
   They can't switch away from the Mac, because the Mac's keys aren't sent then; move the mouse instead.
-- If the board stops reporting its status for 1.5 seconds, or the serial port fails, the keys go back to the Mac.
+- The trackpad works like a mouse plugged into DeskHop:
+  - Pushing the pointer past the right edge of the Mac's rightmost display switches to the other computer at the same
+    height, after about 10 points of push.
+  - While the other output is active, movement, clicks, right-clicks, drags and two-finger scrolling go to the other
+    computer, and crossing its border switches back as usual.
+    Crossing the Mac's screen with the trackpad crosses the other screen.
+  - Pinch, swipe and other trackpad gestures are dropped while the other output is active.
+  - Movement, scrolling and edge-push settings are in `TrackpadMapping.swift`.
+- If the board stops reporting its status for 1.5 seconds, or the serial port fails, the keys and trackpad go back to
+  the Mac.
 
 ## How it works
 
 The board sends `DESKHOP-KBD role=A active=B` over its USB serial (CDC) interface when the active output changes, and
 every 500 ms.
-The bridge captures keys with a macOS event tap only while the active output isn't the board's own.
-It sends each keyboard state change to the board as an 11-byte frame: `0x02`, `'K'`, an 8-byte boot keyboard report,
-and the XOR of `'K'` and the report bytes.
-The board handles the report like one from a keyboard plugged into it, so it reaches the other computer through the
-normal board-to-board link.
+The bridge captures keys and the trackpad with a macOS event tap only while the active output isn't the board's own.
+It sends them to the board as 11-byte frames: `0x02`, a type, an 8-byte payload, and the XOR of the type and payload.
+
+| Type  | Payload                                                                     |
+|-------|-----------------------------------------------------------------------------|
+| `'K'` | Boot keyboard report                                                        |
+| `'M'` | Buttons, x and y movement in DeskHop screen coordinates, wheel and pan      |
+| `'S'` | Height where the trackpad crossed the edge, to switch to the other output   |
+
+The board handles keyboard and trackpad input like that of devices plugged into it, so it reaches the other computer
+through the normal board-to-board link.
 See `src/cdc_keyboard.c`.
 
 ## Limitations
@@ -124,10 +139,14 @@ See `src/cdc_keyboard.c`.
 - macOS secure input, for example in password fields or Terminal's Secure Keyboard Entry, may hide keys from event
   taps; such keys would stay on the Mac.
   This hasn't been tested.
+- The Mac's cursor also moves while the trackpad moves the other computer's pointer.
+  macOS moves the cursor before event taps see the movement, and the API that detaches the cursor
+  (`CGAssociateMouseAndMouseCursorPosition`) only works for the app in the foreground.
+- The pointer switches to the other computer only at the Mac's right edge, matching a Mac on the left.
 
 ## Security
 
-This feature lets the Mac send input to the other computer and trigger DeskHop shortcuts, including firmware upgrade
+This feature lets the Mac send input to the other computer, switch outputs and trigger DeskHop shortcuts, including firmware upgrade
 and configuration mode.
 It goes against the "no inbound connectivity from the output computers" and "no FW upgrade triggering from the
 outputs" rules in the main README's Security and Safety section, so build it only when that's acceptable.
