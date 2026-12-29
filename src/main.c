@@ -30,6 +30,12 @@ int main(void) {
         [3] = {.exec = &process_mouse_queue_task, .frequency = _HZ(2000)},   // | Check if there were any mouse movements and send them
         [4] = {.exec = &process_hid_queue_task,   .frequency = _HZ(1000)},   // | Check if there are any packets to send over vendor link
         [5] = {.exec = &process_uart_tx_task,     .frequency = _TOP()},      // | Check if there are any packets to send over UART
+#ifdef DH_CDC_KEYBOARD
+        {.exec = &cdc_keyboard_status_task,       .frequency = _HZ(200)},    // | Tell the keyboard helper which output is active
+#endif
+#ifdef DH_DEBUG
+        {.exec = &debug_output_task,              .frequency = _HZ(100)},    // | Write debug text queued by either core to CDC
+#endif
     };                                                                       // `----- then go back and repeat forever
     const int NUM_TASKS = ARRAY_SIZE(tasks_core0);
 
@@ -63,6 +69,9 @@ void core1_main() {
         [4] = {.exec = &screensaver_task,        .frequency = _HZ(120)},     // | Handle "screensaver" movements
         [5] = {.exec = &firmware_upgrade_task,   .frequency = _HZ(4000)},    // | Send firmware to the other board if needed
         [6] = {.exec = &heartbeat_output_task,   .frequency = _HZ(1)},       // | Output periodic heartbeats
+#ifdef DH_CDC_KEYBOARD
+        [7] = {.exec = &process_cdc_kbd_task,    .frequency = _HZ(2000)},    // | Apply keyboard reports received over CDC
+#endif
     };                                                                       // `----- then go back and repeat forever
     const int NUM_TASKS = ARRAY_SIZE(tasks_core1);
 

@@ -107,6 +107,7 @@ typedef struct {
 
     hid_keyboard_report_t local_kbd_states[MAX_DEVICES]; // Store keyboard states
     hid_keyboard_report_t remote_kbd_state;              // Store combined remote keyboard state
+    hid_keyboard_report_t cdc_kbd_state;                 // Keyboard of the computer we're plugged into, sent over CDC
     uint8_t max_kbd_idx;                                 // Store largest kbd_idx seen
 
     int16_t pointer_x; // Store and update the location of our mouse pointer
@@ -118,6 +119,7 @@ typedef struct {
     queue_t kbd_queue;     // Queue that stores keyboard reports
     queue_t mouse_queue;   // Queue that stores mouse reports
     queue_t uart_tx_queue; // Queue that stores outgoing packets
+    queue_t cdc_kbd_queue; // Keyboard reports received over CDC, handed from core0 to core1
 
     hid_interface_t iface[MAX_INTERFACES]; // Store info about HID interfaces
     uart_packet_t in_packet;

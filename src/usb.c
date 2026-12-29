@@ -147,21 +147,23 @@ void tud_umount_cb(void) {
     global_state.tud_connected = false;
 }
 
-#ifdef DH_DEBUG_CDC_FLASH
+#if CFG_TUD_CDC
 void tud_cdc_rx_cb(uint8_t itf) {
-    char buf[64];
-    uint32_t count = tud_cdc_n_available(itf);
+    uint8_t buf[64];
+    uint32_t count;
 
-    if (count == 0)
-        return;
+    while ((count = tud_cdc_n_read(itf, buf, sizeof(buf))) > 0) {
+#ifdef DH_DEBUG_CDC_FLASH
+        /* Don't mistake keyboard report bytes for the command */
+        if (count >= 5 && memcmp(buf, "flash", 5) == 0 && cdc_keyboard_rx_idle()) {
+            reset_usb_boot(0, 0);
+        }
+#endif
 
-    if (count > sizeof(buf))
-        count = sizeof(buf);
-
-    tud_cdc_n_read(itf, buf, count);
-
-    if (count >= 5 && memcmp(buf, "flash", 5) == 0) {
-        reset_usb_boot(0, 0);
+#ifdef DH_CDC_KEYBOARD
+        for (uint32_t i = 0; i < count; i++)
+            cdc_keyboard_rx_byte(buf[i], &global_state);
+#endif
     }
 }
 #endif

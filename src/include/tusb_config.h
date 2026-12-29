@@ -88,14 +88,21 @@
  *  Settings for the CDC (Communication Device Class) for serial communication.
  *==============================================================================*/
 
+// CDC carries debug output, the "flash" command and keyboard reports from the computer.
+#if defined(DH_DEBUG) || defined(DH_DEBUG_CDC_FLASH) || defined(DH_CDC_KEYBOARD)
+#define DH_CDC_ENABLED
+#endif
+
 #ifdef DH_DEBUG
-
-// Enable CDC class for debugging over serial.
-#define CFG_TUD_CDC           1
-
 // Use a custom debug printf function.
 #define CFG_TUSB_DEBUG_PRINTF dh_debug_printf
 extern int dh_debug_printf(const char *__restrict __format, ...);
+#endif
+
+#ifdef DH_CDC_ENABLED
+
+// Enable CDC class for serial communication.
+#define CFG_TUD_CDC           1
 
 // Buffer sizes for CDC RX and TX.
 #define CFG_TUD_CDC_RX_BUFSIZE 64
@@ -106,7 +113,7 @@ extern int dh_debug_printf(const char *__restrict __format, ...);
     { 921600, CDC_LINE_CONDING_STOP_BITS_1, CDC_LINE_CONDING_PARITY_NONE, 8 }
 
 #else
-// Disable CDC class when not debugging.
+// Disable CDC class when nothing uses it.
 #define CFG_TUD_CDC 0
 #endif
 

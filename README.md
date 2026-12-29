@@ -98,7 +98,7 @@ _Note_ - This is not an actual generic USB drive, you can't use it to copy files
 
 **Option 2** - Using the ROM bootloader - hold the on-board button while connecting each Pico and copy the uf2 to the flash drive that appears. Images later than 0.6 support holding the button without having to fiddle around the power supply, but the "hold button while plugging" should always work, regardless of device state.
 
-**Option 3** - CDC Flash Command (Debug builds only) - If the firmware was built with `DH_DEBUG_CDC_FLASH=ON`, you can trigger bootloader mode via CDC serial command:
+**Option 3** - CDC Flash Command - If the firmware was built with `DH_DEBUG_CDC_FLASH=ON`, you can trigger bootloader mode via CDC serial command:
 ```shell
 echo -n 'flash' > /dev/tty.usbmodem11104
 ```
@@ -131,6 +131,13 @@ If you're gaming, there is a chance your game might not work properly with absol
 Supposedly built in to prevent computer from entering standby, but truth be told - it is just fun to watch. **Off by default**, will make your mouse pointer bounce around the screen like a Pong ball. When enabled, it activates after a period of inactivity defined in user config header and automatically switches off as soon as you send any output towards that screen.
 
 Potential usage example - I have a buggy USB dock that won't resume video from standby, so not allowing it to sleep can be a handy workaround.
+
+### Typing with a Mac's own keyboard
+
+A MacBook's built-in keyboard can type on the other computer when the board plugged into the Mac is built with
+`-DDH_CDC_KEYBOARD=ON` and a small helper runs on the Mac.
+This is opt-in because it lets the Mac send input through DeskHop.
+See [misc/macos-keyboard-bridge](misc/macos-keyboard-bridge/README.md).
 
 ## Hardware
 
@@ -327,6 +334,8 @@ Some features are missing on purpose, despite the fact it would make the device 
 - Outputs are physically separated and galvanically isolated with a minimal isolation voltage of 2kV.
 - All packets exchanged between devices are of fixed length, config options transferred are limited to a short list. Most options are read-only. Cross-device firmware upgrades can be disabled.
 - There is no bluetooth or wifi, networking, Internet access, etc.
+- Builds with `DH_CDC_KEYBOARD` or `DH_DEBUG_CDC_FLASH` deliberately relax these rules: the computer that board is
+  plugged into can send keystrokes and DeskHop shortcuts, or restart the board into its bootloader.
 - No connected computer is considered trusted under any circumstances.
 - Configuration mode is automatically disabled after a period of inactivity.
 - Entirety of the code is open source, without any binary blobs and thoroughly commented to explain its purpose. I encourage you to never trust anyone and always make sure you know what you are running by doing a manual audit.

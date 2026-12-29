@@ -28,6 +28,7 @@ keyboard_t *get_or_add_keyboard(hid_interface_t *iface, uint8_t report_id);
  *==============================================================================*/
 
 bool check_specific_hotkey(hotkey_combo_t, const hid_keyboard_report_t *);
+hotkey_combo_t *check_all_hotkeys(hid_keyboard_report_t *, device_t *);
 
 /*==============================================================================
  *  Keyboard State Management
@@ -49,6 +50,17 @@ void     queue_system_packet(uint8_t *, device_t *);
 void     release_all_keys(device_t *);
 void     send_consumer_control(uint8_t *, device_t *);
 void     send_key(hid_keyboard_report_t *, device_t *);
+
+/*==============================================================================
+ *  Keyboard Reports Received Over CDC (cdc_keyboard.c)
+ *==============================================================================*/
+#ifdef DH_CDC_KEYBOARD
+void     cdc_keyboard_init(device_t *);
+bool     cdc_keyboard_rx_idle(void);
+void     cdc_keyboard_rx_byte(uint8_t, device_t *);
+#else
+static inline bool cdc_keyboard_rx_idle(void) { return true; }
+#endif
 
 /* ==================================================== *
  * Map hotkeys to alternative layouts

@@ -74,6 +74,31 @@ void pio_usb_host_config(device_t *state) {
     - If the entire sequence of values match, we are definitely floating
       so IC is not connected on BOARD_A_RX, and we're BOARD B
 */
+#ifdef DH_DEBUG
+/* Debug: per pin, 0 = floating (follows pulls), 1 = driven low, 2 = driven high, 3 = mixed */
+uint8_t dbg_pin_state[4];
+const uint8_t dbg_pins[4] = {0, 1, 12, 13};
+
+static void debug_probe_pins(void) {
+    for (int p = 0; p < 4; p++) {
+        uint8_t pin = dbg_pins[p];
+        gpio_init(pin);
+        gpio_set_dir(pin, GPIO_IN);
+
+        gpio_pull_up(pin);
+        sleep_ms(3);
+        bool up = gpio_get(pin);
+
+        gpio_pull_down(pin);
+        sleep_ms(3);
+        bool down = gpio_get(pin);
+        gpio_disable_pulls(pin);
+
+        dbg_pin_state[p] = (up && !down) ? 0 : (!up && !down) ? 1 : (up && down) ? 2 : 3;
+    }
+}
+#endif
+
 int board_autoprobe(void) {
     const bool probing_sequence[] = {true, false, false, true, true, false, true, false};
     const int seq_len = ARRAY_SIZE(probing_sequence);
@@ -226,7 +251,12 @@ void initial_setup(device_t *state) {
     state->config_mode_active = is_config_mode_active(state);
 
     /* Detect which board we're running on */
+#ifdef DH_DEBUG
+    debug_output_init();
+    debug_probe_pins();
+#endif
     state->board_role = board_autoprobe();
+    show_role_led(state);
 
     /* Initialize and configure UART */
     serial_init();
@@ -240,6 +270,11 @@ void initial_setup(device_t *state) {
 
     /* Initialize UART queue */
     queue_init(&state->uart_tx_queue, sizeof(uart_packet_t), UART_QUEUE_LENGTH);
+
+#ifdef DH_CDC_KEYBOARD
+    /* Keyboard reports received over CDC, see cdc_keyboard.c */
+    cdc_keyboard_init(state);
+#endif
 
     /* Apply the configured default for gaming mode (relative mode + switching lock) */
     state->gaming_mode = state->config.gaming_mode_default;

@@ -32,5 +32,7 @@ extern device_t global_state;
  *==============================================================================*/
 
 void    blink_led(device_t *);
+void    debug_output_init(void);
 void    restore_leds(device_t *);
+void    show_role_led(device_t *);
 uint8_t toggle_led(void);

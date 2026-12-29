@@ -188,7 +188,14 @@ void handle_mouse_abs_uart_msg(uart_packet_t *packet, device_t *state) {
 }
 
 /* Function handles request to switch output  */
+#ifdef DH_DEBUG
+uint32_t dbg_sw_local[2], dbg_sw_remote[2];
+#endif
+
 void handle_output_select_msg(uart_packet_t *packet, device_t *state) {
+#ifdef DH_DEBUG
+    dbg_sw_remote[packet->data[0] & 1]++;
+#endif
     state->active_output = packet->data[0];
     if (state->tud_connected)
         release_all_keys(state);
@@ -402,6 +409,9 @@ void handle_heartbeat_msg(uart_packet_t *packet, device_t *state) {
 
 /* Update output variable, set LED on/off and notify the other board so they are in sync. */
 void set_active_output(device_t *state, uint8_t new_output) {
+#ifdef DH_DEBUG
+    dbg_sw_local[new_output & 1]++;
+#endif
     state->active_output = new_output;
     restore_leds(state);
     send_value(new_output, OUTPUT_SELECT_MSG);

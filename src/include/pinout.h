@@ -33,8 +33,15 @@
 #define BOARD_A_TX 12
 
 /* GP16 / GP17, Pins 21 (TX), 22 (RX) on the Pico board */
+#ifdef DH_RP2040_ZERO
+/* RP2040-Zero: GPIO16/17 are not on the edge pads (GPIO16 drives the WS2812 LED).
+   Stay on UART0 (DMA is hardwired to it) using its GPIO0/GPIO1 pin pair. */
+#define BOARD_B_RX 1
+#define BOARD_B_TX 0
+#else
 #define BOARD_B_RX 17
 #define BOARD_B_TX 16
+#endif
 
 #define SERIAL_RX_PIN (global_state.board_role == OUTPUT_A ? BOARD_A_RX : BOARD_B_RX)
 #define SERIAL_TX_PIN (global_state.board_role == OUTPUT_A ? BOARD_A_TX : BOARD_B_TX)

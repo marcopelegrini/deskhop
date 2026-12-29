@@ -215,51 +215,61 @@ bool validate_packet(uart_packet_t *packet) {
  * ================================================== */
 #ifdef DH_DEBUG
 
-// Based on: https://github.com/raspberrypi/pico-sdk/blob/a1438dff1d38bd9c65dbd693f0e5db4b9ae91779/src/rp2_common/pico_stdio_usb/stdio_usb.c#L100-L130
-static void cdc_write_str(const char *str) {
-    int str_len = strlen(str);
+/* TinyUSB must only be used from core0, but debug output is mostly printed on core1. Text is
+   queued here in chunks and written to CDC by debug_output_task() on core0. */
+#define DEBUG_CHUNK_LEN   63
+#define DEBUG_QUEUE_LEN   32
 
-    if (!tud_cdc_connected())
-        return;
+typedef struct {
+    uint8_t len;
+    char data[DEBUG_CHUNK_LEN];
+} debug_chunk_t;
 
-    uint64_t last_write_time = time_us_64();
+static queue_t debug_queue;
 
-    for (int bytes_written = 0; bytes_written < str_len;) {
-        int bytes_remaining = str_len - bytes_written;
-        int available_space = (int)tud_cdc_write_available();
-        int chunk_size      = (bytes_remaining < available_space) ? bytes_remaining : available_space;
-
-        if (chunk_size > 0) {
-            int written = (int)tud_cdc_write(str + bytes_written, (uint32_t)chunk_size);
-            tud_task();
-            tud_cdc_write_flush();
-
-            bytes_written += written;
-            last_write_time = time_us_64();
-        } else {
-            tud_task();
-            tud_cdc_write_flush();
-
-            /* Timeout after 1ms if buffer stays full or connection lost */
-            if (!tud_cdc_connected() || (time_us_64() > last_write_time + 1000))
-                break;
-        }
-    }
+void debug_output_init(void) {
+    queue_init(&debug_queue, sizeof(debug_chunk_t), DEBUG_QUEUE_LEN);
 }
-
 
 int dh_debug_printf(const char *format, ...) {
     va_list args;
     va_start(args, format);
     char buffer[512];
 
-    int string_len = vsnprintf(buffer, 512, format, args);
-
-    cdc_write_str(buffer);
-    tud_cdc_write_flush();
-
+    int string_len = vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
+
+    if (string_len > (int)sizeof(buffer) - 1)
+        string_len = sizeof(buffer) - 1;
+
+    /* If the queue is full (nobody reading), the rest of the text is dropped */
+    for (int pos = 0; pos < string_len; pos += DEBUG_CHUNK_LEN) {
+        int remaining = string_len - pos;
+        debug_chunk_t chunk = {.len = remaining < DEBUG_CHUNK_LEN ? remaining : DEBUG_CHUNK_LEN};
+        memcpy(chunk.data, buffer + pos, chunk.len);
+
+        if (!queue_try_add(&debug_queue, &chunk))
+            break;
+    }
+
     return string_len;
+}
+
+/* Core0: write queued debug text to CDC, discard it if nobody is listening */
+void debug_output_task(device_t *state) {
+    debug_chunk_t chunk;
+
+    while (queue_try_peek(&debug_queue, &chunk)) {
+        if (tud_cdc_connected()) {
+            if (tud_cdc_write_available() < chunk.len)
+                break;
+
+            tud_cdc_write(chunk.data, chunk.len);
+        }
+        queue_try_remove(&debug_queue, &chunk);
+    }
+
+    tud_cdc_write_flush();
 }
 #else
 

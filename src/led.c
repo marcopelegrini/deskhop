@@ -133,3 +133,44 @@ void led_blinking_task(device_t *state) {
     if (state->blinks_left == 0)
         restore_leds(state);
 }
+
+#ifdef DH_RP2040_ZERO
+/* RP2040-Zero has a WS2812 RGB LED on GPIO16. Bit-banged (code runs from RAM at 120 MHz),
+   so no PIO block is taken from PIO-USB. Colours are chosen to look the same whether the
+   LED uses GRB or RGB order: blue = board A, yellow = board B. */
+#define WS2812_PIN 16
+#define WS2812_T0H 48  /* ~0.4 us */
+#define WS2812_T1H 96  /* ~0.8 us */
+#define WS2812_BIT 150 /* ~1.25 us */
+
+static void ws2812_put(uint8_t g, uint8_t r, uint8_t b) {
+    uint32_t grb  = ((uint32_t)g << 16) | ((uint32_t)r << 8) | b;
+    uint32_t mask = 1u << WS2812_PIN;
+    uint32_t irq  = save_and_disable_interrupts();
+
+    for (int i = 23; i >= 0; i--) {
+        uint32_t high = (grb >> i) & 1 ? WS2812_T1H : WS2812_T0H;
+        sio_hw->gpio_set = mask;
+        busy_wait_at_least_cycles(high);
+        sio_hw->gpio_clr = mask;
+        busy_wait_at_least_cycles(WS2812_BIT - high);
+    }
+
+    restore_interrupts(irq);
+    busy_wait_us_32(80); /* latch */
+}
+
+void show_role_led(device_t *state) {
+    gpio_init(WS2812_PIN);
+    gpio_set_dir(WS2812_PIN, GPIO_OUT);
+    gpio_put(WS2812_PIN, 0);
+    busy_wait_us_32(80);
+
+    if (state->board_role == OUTPUT_A)
+        ws2812_put(0, 0, 40);   /* blue */
+    else
+        ws2812_put(30, 30, 0);  /* yellow */
+}
+#else
+void show_role_led(device_t *state) {}
+#endif

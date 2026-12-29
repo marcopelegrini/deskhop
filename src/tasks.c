@@ -154,6 +154,21 @@ void heartbeat_output_task(device_t *state) {
     }
 
 #ifdef DH_DEBUG
+    extern uint32_t dbg_rx_ok, dbg_rx_bad;
+    extern uint8_t dbg_pin_state[4];
+    extern uint32_t dbg_sw_local[2], dbg_sw_remote[2];
+    dh_debug_printf("switches: local->A=%lu local->B=%lu remote->A=%lu remote->B=%lu x=%d y=%d\r\n",
+                    (unsigned long)dbg_sw_local[0], (unsigned long)dbg_sw_local[1],
+                    (unsigned long)dbg_sw_remote[0], (unsigned long)dbg_sw_remote[1],
+                    (int)state->pointer_x, (int)state->pointer_y);
+    static const char *pin_names[] = {"floating", "driven-low", "driven-high", "mixed"};
+    dh_debug_printf("role=%c active=%c rx_ok=%lu rx_bad=%lu | at boot: GP0=%s GP1=%s GP12=%s GP13=%s\r\n",
+                    state->board_role == OUTPUT_A ? 'A' : 'B',
+                    state->active_output == OUTPUT_A ? 'A' : 'B',
+                    (unsigned long)dbg_rx_ok, (unsigned long)dbg_rx_bad,
+                    pin_names[dbg_pin_state[0]], pin_names[dbg_pin_state[1]],
+                    pin_names[dbg_pin_state[2]], pin_names[dbg_pin_state[3]]);
+
     /* Holding the button invokes bootsel firmware upgrade */
     if (is_bootsel_pressed())
         reset_usb_boot(1 << PICO_DEFAULT_LED_PIN, 0);

@@ -191,6 +191,7 @@ static void add_keys(hid_keyboard_report_t *dest, const hid_keyboard_report_t *s
 void release_all_keys(device_t *state) {
     memset(state->local_kbd_states, 0, sizeof(state->local_kbd_states));
     memset(&state->remote_kbd_state, 0, sizeof(hid_keyboard_report_t));
+    memset(&state->cdc_kbd_state, 0, sizeof(hid_keyboard_report_t));
     
     static hid_keyboard_report_t empty_report = {0};
     queue_kbd_report(&empty_report, state);
@@ -210,6 +211,10 @@ void combine_kbd_states(device_t *state, hid_keyboard_report_t *combined_report)
     /* Add remote keyboard */
     combined_report->modifier |= state->remote_kbd_state.modifier;
     add_keys(combined_report, &state->remote_kbd_state);
+
+    /* Add the keyboard of the computer we're plugged into (see cdc_keyboard.c) */
+    combined_report->modifier |= state->cdc_kbd_state.modifier;
+    add_keys(combined_report, &state->cdc_kbd_state);
 }
 
 /* ==================================================== *

@@ -8,6 +8,7 @@ set(VERSION_MINOR 80)
 ## Release Type Selection
 option(DH_DEBUG "Build a debug version" OFF)
 option(DH_DEBUG_CDC_FLASH "Enable CDC command to trigger bootloader mode" OFF)
+option(DH_CDC_KEYBOARD "Accept keyboard reports from the computer over USB serial (CDC)" OFF)
 
 ## Hardware Configuration
 set(DP_PIN_DEFAULT 14 CACHE STRING "Default USB D+ Pin Number")
@@ -63,6 +64,7 @@ set(COMMON_SOURCES
   ${SRC_DIR}/handlers.c
   ${SRC_DIR}/setup.c
   ${SRC_DIR}/keyboard.c
+  ${SRC_DIR}/cdc_keyboard.c
   ${SRC_DIR}/mouse.c
   ${SRC_DIR}/tasks.c
   ${SRC_DIR}/led.c
@@ -125,8 +127,18 @@ if (DH_DEBUG)
   add_definitions(-DDH_DEBUG)  
 endif()
 
+## Waveshare RP2040-Zero pinout (board B UART on GPIO0/GPIO1)
+if (DH_RP2040_ZERO)
+  add_definitions(-DDH_RP2040_ZERO)
+endif()
+
 if (DH_DEBUG_CDC_FLASH)
   add_definitions(-DDH_DEBUG_CDC_FLASH)
+endif()
+
+## Keyboard reports from the computer's own keyboard, sent by misc/macos-keyboard-bridge
+if (DH_CDC_KEYBOARD)
+  add_definitions(-DDH_CDC_KEYBOARD)
 endif()
   
 target_include_directories(${binary} PUBLIC ${COMMON_INCLUDES})

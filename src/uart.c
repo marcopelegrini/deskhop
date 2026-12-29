@@ -92,9 +92,20 @@ const uart_handler_t uart_handler[] = {
     {.type = PROXY_PACKET_MSG, .handler = handle_proxy_msg},
 };
 
+#ifdef DH_DEBUG
+uint32_t dbg_rx_ok = 0, dbg_rx_bad = 0;
+#endif
+
 void process_packet(uart_packet_t *packet, device_t *state) {
-    if (!verify_checksum(packet))
+    if (!verify_checksum(packet)) {
+#ifdef DH_DEBUG
+        dbg_rx_bad++;
+#endif
         return;
+    }
+#ifdef DH_DEBUG
+    dbg_rx_ok++;
+#endif
 
     for (int i = 0; i < ARRAY_SIZE(uart_handler); i++) {
         if (uart_handler[i].type == packet->type) {
