@@ -109,6 +109,8 @@ With `KeepAlive` set to restart only after a failed exit, launchd restarts it if
   - While the other output is active, movement, clicks, right-clicks, drags and two-finger scrolling go to the other
     computer, and crossing its border switches back as usual.
     Crossing the Mac's screen with the trackpad crosses the other screen.
+  - Movement and scrolling in the first 150 ms after switching to the other computer are ignored: the board's last
+    pointer position for the Mac can arrive in that time and mustn't be sent back as trackpad movement.
   - Pinch, swipe and other trackpad gestures are dropped while the other output is active.
   - Movement, scrolling and edge-push settings are in `TrackpadMapping.swift`.
 - If the board stops reporting its status for 1.5 seconds, or the serial port fails, the keys and trackpad go back to

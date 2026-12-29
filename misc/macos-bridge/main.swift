@@ -291,6 +291,7 @@ func updateForwarding() {
     forwarding = shouldForward
     log(forwarding ? "Typing on the other computer" : "Typing on this Mac")
     trackpad.reset()
+    forwardingSince = nowNs()
     updateStatusItem()
 
     if !forwarding {
@@ -371,6 +372,11 @@ func capsLockChanged(_ event: CGEvent) -> Unmanaged<CGEvent>? {
 var trackpad = TrackpadState()
 var buttonOwners: [Int64: Owner] = [:]  // Like owners, for mouse buttons
 var edgePush = EdgePush()
+var forwardingSince: UInt64 = 0
+
+/// Right after the board switches to the other output, it sends its last pointer position to this Mac. If that
+/// arrives after we learn about the switch, it would be mistaken for trackpad movement and could switch straight back.
+let switchSettleNs: UInt64 = 150_000_000
 var displayCache: (bounds: [CGRect], time: Double) = ([], -Double.infinity)
 
 let mouseEventTypes: Set<UInt32> = [1, 2, 3, 4, 5, 6, 7, 22, 25, 26, 27]  // Buttons, movement, drags, scroll
@@ -420,6 +426,8 @@ func handleMouse(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         return forwarding ? nil : Unmanaged.passUnretained(event)
     }
 
+    let settling = forwarding && nowNs() - forwardingSince < switchSettleNs
+
     switch type {
     case .leftMouseDown, .rightMouseDown, .otherMouseDown:
         let button = event.getIntegerValueField(.mouseEventButtonNumber)
@@ -443,6 +451,7 @@ func handleMouse(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
             if type == .mouseMoved { checkEdgePush(event) }
             return Unmanaged.passUnretained(event)
         }
+        guard !settling else { return nil }
         let size = screenSize(at: event.location)
         let move = trackpad.move(dx: event.getDoubleValueField(.mouseEventDeltaX),
                                  dy: event.getDoubleValueField(.mouseEventDeltaY),
@@ -452,6 +461,7 @@ func handleMouse(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
 
     case .scrollWheel:
         guard forwarding else { return Unmanaged.passUnretained(event) }
+        guard !settling else { return nil }
         let continuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
         let vertical = continuous ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
             : Double(event.getIntegerValueField(.scrollWheelEventDeltaAxis1)) * pointsPerWheelStep
